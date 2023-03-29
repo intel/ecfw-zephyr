@@ -66,7 +66,7 @@ void pwrseq_thread(void *p1, void *p2, void *p3);
  *
  * @param error_code the power sequencing error.
  */
-void pwrseq_error(uint8_t error_code);
+void pwrseq_error(uint8_t error_code, int error_rsn);
 
 /**
  * @brief Sets next_state to S5.

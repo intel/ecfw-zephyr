@@ -96,6 +96,7 @@ static void pwrseq_reset(void);
 uint8_t boot_mode_maf;
 
 static uint8_t shutdown_reason;
+static uint8_t is_espi_rst_transition_low;
 
 uint8_t read_shutdown_reason(void)
 {
@@ -213,6 +214,7 @@ void espi_bus_reset_handler(uint8_t status)
 
 	if (!status) {
 		set_next_state_to_S5();
+		is_espi_rst_transition_low = true;
 	}
 }
 
@@ -239,11 +241,12 @@ static void handle_spi_sharing(uint8_t boot_mode)
 }
 
 static int wait_for_pin_level(uint32_t port_pin, uint16_t timeout,
-			uint32_t exp_level)
+			uint32_t exp_level, bool exit_on_global_rst)
 {
 	uint16_t loop_cnt = timeout;
 	int level;
 
+	is_espi_rst_transition_low = false;
 	do {
 		/* Passes the enconded gpio(port_pin) to the gpio driver */
 		level = gpio_read_pin(port_pin);
@@ -258,6 +261,11 @@ static int wait_for_pin_level(uint32_t port_pin, uint16_t timeout,
 			break;
 		}
 
+		if (exit_on_global_rst && is_espi_rst_transition_low) {
+			LOG_DBG("espirst chng [%x]: %x", gpio_get_pin(port_pin), level);
+			is_espi_rst_transition_low = false;
+			return -EHOSTDOWN;
+		}
 		k_usleep(100);
 		loop_cnt--;
 	} while (loop_cnt > 0 || (timeout == PWR_SEQ_TIMEOUT_FOREVER) ||
@@ -272,13 +280,13 @@ static int wait_for_pin_level(uint32_t port_pin, uint16_t timeout,
 }
 
 static inline int wait_for_pin(uint32_t port_pin, uint16_t timeout,
-			       uint32_t exp_level)
+			       uint32_t exp_level, bool exit_on_global_rst)
 {
 	if (pwrseq_timeout_disabled) {
 		timeout = PWR_SEQ_TIMEOUT_FOREVER;
 	}
 
-	return wait_for_pin_level(port_pin, timeout, exp_level);
+	return wait_for_pin_level(port_pin, timeout, exp_level, exit_on_global_rst);
 }
 
 static inline int wait_for_vwire(uint8_t signal, uint16_t timeout,
@@ -309,7 +317,8 @@ static int check_slp_signals(void)
 			     TIMEOUT_TO_US(sw_strps()->timeouts.slp_s5),
 			     ESPIHUB_VW_HIGH, false);
 	if (ret) {
-		pwrseq_error(ERR_PM_SLPS5);
+		LOG_ERR("SLP_5 timed out\n");
+		pwrseq_error(ERR_PM_SLPS5, ret);
 		return ret;
 	}
 
@@ -317,23 +326,31 @@ static int check_slp_signals(void)
 			     TIMEOUT_TO_US(sw_strps()->timeouts.slp_s4),
 			     ESPIHUB_VW_HIGH, false);
 	if (ret) {
-		pwrseq_error(ERR_PM_SLPS4);
+		LOG_ERR("SLP_4 timed out\n");
+		pwrseq_error(ERR_PM_SLPS4, ret);
 		return ret;
 	}
 
 	ret = wait_for_vwire(ESPI_VWIRE_SIGNAL_SLP_S3, SLPS3_TIMEOUT,
 			     ESPIHUB_VW_HIGH, false);
 	if (ret) {
-		pwrseq_error(ERR_PM_SLPS3);
+		LOG_ERR("SLP_3 timed out\n");
+		pwrseq_error(ERR_PM_SLPS3, ret);
 		return ret;
 	}
 
 	return 0;
 }
 
-void pwrseq_error(uint8_t error_code)
+void pwrseq_error(uint8_t error_code, int error_rsn)
 {
 	LOG_ERR("%s: %d", __func__, error_code);
+	if (error_rsn == -EHOSTDOWN) {
+#ifdef CONFIG_POSTCODE_MANAGEMENT
+		port80_display_off();
+#endif
+		return;
+	}
 
 	pwrseq_failure = true;
 #ifdef CONFIG_POSTCODE_MANAGEMENT
@@ -349,7 +366,6 @@ void pwrseq_reset(void)
 	LOG_DBG("%s", __func__);
 
 	pwrseq_failure = false;
-
 #ifdef CONFIG_POSTCODE_MANAGEMENT
 	/* Clear port 80 */
 	update_error(ERR_NONE);
@@ -397,9 +413,9 @@ static inline int pwrseq_task_init(void)
 	#endif
 
 	ret = wait_for_pin(RSMRST_PWRGD,
-			   RSMRST_PWRDG_TIMEOUT, 1);
+			   RSMRST_PWRDG_TIMEOUT, 1, false);
 	if (ret) {
-		pwrseq_error(ERR_RSMRST_PWRGD);
+		pwrseq_error(ERR_RSMRST_PWRGD, ret);
 		return ret;
 	}
 
@@ -412,9 +428,9 @@ static inline int pwrseq_task_init(void)
 		 */
 		ret = wait_for_pin(ESPI_RESET_MAF,
 				   TIMEOUT_TO_US(sw_strps()->timeouts.espi_rst),
-				   1);
+				   1, false);
 		if (ret) {
-			pwrseq_error(ERR_ESPIRESET);
+			pwrseq_error(ERR_ESPIRESET, ret);
 			return ret;
 		}
 	} else {
@@ -428,7 +444,7 @@ static inline int pwrseq_task_init(void)
 		ret = wait_for_espi_reset(ESPI_WAIT_TRUE,
 				TIMEOUT_TO_US(sw_strps()->timeouts.espi_rst));
 		if (ret) {
-			pwrseq_error(ERR_ESPIRESET);
+			pwrseq_error(ERR_ESPIRESET, ret);
 			return ret;
 		}
 	}
@@ -452,7 +468,7 @@ static inline int pwrseq_task_init(void)
 			ESPIHUB_VW_HIGH, true);
 	/* Only perform SUS_WRN timeout if DSx is enabled */
 	if (ret && dsw_enabled()) {
-		pwrseq_error(ERR_PM_SUS_WARN);
+		pwrseq_error(ERR_PM_SUS_WARN, ret);
 		return ret;
 	}
 #endif
@@ -573,6 +589,7 @@ static bool pwrseq_handle_transition_to_s5(void)
 static void pwrseq_update(void)
 {
 	bool valid_sx_transition = false;
+	LOG_DBG("current-state:%d, next-state:%d", current_state, next_state);
 
 	switch (next_state) {
 	case SYSTEM_S0_STATE:
@@ -858,10 +875,10 @@ static int power_on(void)
 	dnx_ec_assisted_manage();
 #endif
 	ret = wait_for_pin(RSMRST_PWRGD,
-			   RSMRST_PWRDG_TIMEOUT, 1);
+			   RSMRST_PWRDG_TIMEOUT, 1, false);
 	if (ret) {
 		LOG_ERR("RSMRST_PWRGD timeout");
-		pwrseq_error(ERR_RSMRST_PWRGD);
+		pwrseq_error(ERR_RSMRST_PWRGD, ret);
 		return ret;
 	}
 
@@ -885,7 +902,8 @@ static int power_on(void)
 			     TIMEOUT_TO_US(sw_strps()->timeouts.slp_m),
 			     ESPIHUB_VW_HIGH, false);
 	if (ret) {
-		pwrseq_error(ERR_PM_SLP_M);
+		LOG_ERR("SLP_M timed out\n");
+		pwrseq_error(ERR_PM_SLP_M, ret);
 		return ret;
 	}
 
@@ -893,9 +911,9 @@ static int power_on(void)
 	LOG_DBG("Waiting for ALL_SYS_PWRGD to go HIGH");
 	ret = wait_for_pin(ALL_SYS_PWRGD,
 			   TIMEOUT_TO_US(sw_strps()->timeouts.all_sys_pwrg),
-			   1);
+			   1, true);
 	if (ret) {
-		pwrseq_error(ERR_ALL_SYS_PWRGD);
+		pwrseq_error(ERR_ALL_SYS_PWRGD, ret);
 		LOG_ERR("ALL_SYS_PWRGD timed out\n");
 		return ret;
 	}
@@ -934,7 +952,9 @@ static int power_on(void)
 			     TIMEOUT_TO_US(sw_strps()->timeouts.plt_rst),
 			     ESPIHUB_VW_HIGH, false);
 	if (ret) {
-		pwrseq_error(ERR_PLT_RST);
+		gpio_write_pin(PCH_PWROK, 0);
+		gpio_write_pin(SYS_PWROK, 0);
+		pwrseq_error(ERR_PLT_RST, ret);
 		return ret;
 	}
 

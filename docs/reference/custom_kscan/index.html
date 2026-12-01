@@ -4,14 +4,17 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Add custom keyboard matrix &mdash; Basic Open Embedded Controller Firmware 4.01.00 documentation</title>
-      <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=fa44fd50" />
-      <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=86f27845" />
+  <title>Add custom keyboard matrix &mdash; Basic Open Embedded Controller Firmware 5.00.00 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
+      <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=19f00094" />
 
   
+  <!--[if lt IE 9]>
+    <script src="../../_static/js/html5shiv.min.js"></script>
+  <![endif]-->
   
-        <script src="../../_static/documentation_options.js?v=3acbde36"></script>
-        <script src="../../_static/doctools.js?v=888ff710"></script>
+        <script src="../../_static/documentation_options.js?v=3848dae2"></script>
+        <script src="../../_static/doctools.js?v=9a2dae69"></script>
         <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../_static/js/theme.js"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -32,7 +35,7 @@
             Basic Open Embedded Controller Firmware
           </a>
               <div class="version">
-                4.01.00
+                5.00.00
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="../../search.html" method="get">
@@ -171,7 +174,7 @@ several keyboard brands using the interactive menu if desired.</p>
 <div><img alt="../../_images/keymap_menu.png" class="align-center" src="../../_images/keymap_menu.png" />
 </div></blockquote>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>choice
-<span class="w">    </span>prompt<span class="w"> </span><span class="s2">&quot;Select your keyboard&quot;</span>
+<span class="w">    </span>prompt<span class="w"> </span><span class="s2">"Select your keyboard"</span>
 <span class="w">    </span>default<span class="w"> </span>EC_GTECH_KEYBOARD
 <span class="w">    </span><span class="nb">help</span>
 <span class="w">     </span>Select<span class="w"> </span>your<span class="w"> </span>keyboard<span class="w"> </span>implementation<span class="w"> </span>which<span class="w"> </span>is<span class="w"> </span>going
@@ -179,10 +182,10 @@ several keyboard brands using the interactive menu if desired.</p>
 <span class="w">     </span>alternate<span class="w"> </span>functions.
 
 <span class="w">    </span>config<span class="w"> </span>EC_GTECH_KEYBOARD
-<span class="w">    </span>bool<span class="w"> </span><span class="s2">&quot;Gtech keyboard&quot;</span>
+<span class="w">    </span>bool<span class="w"> </span><span class="s2">"Gtech keyboard"</span>
 
 <span class="w">    </span>config<span class="w"> </span>EC_FUJITSU_KEYBOARD
-<span class="w">    </span>bool<span class="w"> </span><span class="s2">&quot;Fujitsu keyboard&quot;</span>
+<span class="w">    </span>bool<span class="w"> </span><span class="s2">"Fujitsu keyboard"</span>
 </pre></div>
 </div>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="k">if</span><span class="w"> </span><span class="o">(</span>CONFIG_KSCAN_EC<span class="w"> </span>OR<span class="w"> </span>CONFIG_PS2_KEYBOARD_AND_MOUSE<span class="o">)</span>

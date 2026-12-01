@@ -4,14 +4,17 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supported Hardware &mdash; Basic Open Embedded Controller Firmware 4.01.00 documentation</title>
-      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=fa44fd50" />
-      <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=86f27845" />
+  <title>Supported Hardware &mdash; Basic Open Embedded Controller Firmware 5.00.00 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
+      <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=19f00094" />
 
   
+  <!--[if lt IE 9]>
+    <script src="../_static/js/html5shiv.min.js"></script>
+  <![endif]-->
   
-        <script src="../_static/documentation_options.js?v=3acbde36"></script>
-        <script src="../_static/doctools.js?v=888ff710"></script>
+        <script src="../_static/documentation_options.js?v=3848dae2"></script>
+        <script src="../_static/doctools.js?v=9a2dae69"></script>
         <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/js/theme.js"></script>
     <link rel="index" title="Index" href="../genindex.html" />
@@ -32,7 +35,7 @@
             Basic Open Embedded Controller Firmware
           </a>
               <div class="version">
-                4.01.00
+                5.00.00
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
@@ -47,6 +50,7 @@
 <li class="toctree-l1"><a class="reference internal" href="overview.html">Project overview</a></li>
 <li class="toctree-l1"><a class="reference internal" href="getting_started.html">Getting started</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Supported Hardware</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#release-validation-configurations">5.00 Release Validation Configurations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#custom-hws">Custom HWs</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="porting_ecfw_custom_hw/index.html">Port Basic EC FW to custom HW design</a></li>
 </ul>
@@ -86,8 +90,9 @@
 <span id="id1"></span><h1>Supported Hardware<a class="headerlink" href="#supported-hardware" title="Link to this heading">¶</a></h1>
 <nav class="contents local" id="contents">
 <ul class="simple">
-<li><p><a class="reference internal" href="#custom-hws" id="id2">Custom HWs</a></p></li>
-<li><p><a class="reference internal" href="#mecc-card-hw-limitations" id="id3">MECC card HW limitations</a></p></li>
+<li><p><a class="reference internal" href="#release-validation-configurations" id="id2">5.00 Release Validation Configurations</a></p></li>
+<li><p><a class="reference internal" href="#custom-hws" id="id3">Custom HWs</a></p></li>
+<li><p><a class="reference internal" href="#mecc-card-hw-limitations" id="id4">MECC card HW limitations</a></p></li>
 </ul>
 </nav>
 <p>The main hardware used is Intel Validation Platform (RVP) used in conjunction
@@ -161,8 +166,44 @@ card. Refer to <a class="reference external" href="https://www.intel.com/content
 </tr>
 </tbody>
 </table>
+<p>Zephyr board targets used by the 5.00 release build instructions:</p>
+<ul class="simple">
+<li><p>MTL-S / ARL-S on-board MEC172x: <code class="docutils literal notranslate"><span class="pre">mec172x_mtl_s</span></code></p></li>
+<li><p>PTL-UH on-board MEC172x: <code class="docutils literal notranslate"><span class="pre">mec172x_ptl_uh</span></code></p></li>
+<li><p>PTL-UH with NPCX4 MECC: <code class="docutils literal notranslate"><span class="pre">npcx4m8f_ptl</span></code></p></li>
+</ul>
+<section id="release-validation-configurations">
+<h2><a class="toc-backref" href="#id2" role="doc-backlink">5.00 Release Validation Configurations</a><a class="headerlink" href="#release-validation-configurations" title="Link to this heading">¶</a></h2>
+<p>The following board configurations were used to test the EC FW 5.00 release.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Board ID</p></th>
+<th class="head"><p>Board SKU</p></th>
+<th class="head"><p>BKC week</p></th>
+<th class="head"><p>IFWI flavor</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>PTL-UH</p></td>
+<td><p>LP5 T3 RVP1</p></td>
+<td><p>WW23</p></td>
+<td><p>PTL_PR01_XXXX-XXXODCA_CPRF_SEP5</p></td>
+</tr>
+<tr class="row-odd"><td><p>ARL-S</p></td>
+<td><p>M74714-201</p></td>
+<td><p>WW20</p></td>
+<td><p>ARL_SS02_B0B0-ODCA_CPSF_SEP0</p></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>BKC week is taken from the <code class="docutils literal notranslate"><span class="pre">2026WWxx</span></code> portion of the reported IFWI
+version.</p>
+</div>
+</section>
 <section id="custom-hws">
-<h2><a class="toc-backref" href="#id2" role="doc-backlink">Custom HWs</a><a class="headerlink" href="#custom-hws" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id3" role="doc-backlink">Custom HWs</a><a class="headerlink" href="#custom-hws" title="Link to this heading">¶</a></h2>
 <p>For generic guidelines to adapt basic EC open source to custom HW design.</p>
 <div class="toctree-wrapper compound">
 <ul>
@@ -171,7 +212,7 @@ card. Refer to <a class="reference external" href="https://www.intel.com/content
 </div>
 </section>
 <section id="mecc-card-hw-limitations">
-<h2><a class="toc-backref" href="#id3" role="doc-backlink">MECC card HW limitations</a><a class="headerlink" href="#mecc-card-hw-limitations" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id4" role="doc-backlink">MECC card HW limitations</a><a class="headerlink" href="#mecc-card-hw-limitations" title="Link to this heading">¶</a></h2>
 <p>Most of the signals used by onboard EC are routed to MECC connector, however
 some signals may be missing on MECC compared to onboard EC.
 Refer to RVP schematics.</p>

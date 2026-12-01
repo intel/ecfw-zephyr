@@ -31,8 +31,8 @@ Setting Up Zephyr environment
 Refer to the official `Zephyr's Getting Started Guide`_ while reviewing
 considerations below during each step.
 
-.. note:: Latest EC FW Open source project is based on Zephyr v3.7 so need to
-          refer to Zephyr v3.7 documentation and use Zephyr SDK 0.16.8.
+.. note:: The 5.00 release pins Zephyr to v3.7.2. Use the official Zephyr v3.7
+          Getting Started Guide and Zephyr SDK 0.16.8 for environment setup.
 
 1) OS selection
 ---------------
@@ -106,13 +106,12 @@ See EC FW's dependencies
 +---------------+-----------------------+-------------+-----------------------------------------------------+
 | repo          | destination           | revision    | external repository                                 |
 +===============+=======================+=============+=====================================================+
-| zephyr        | zephyr_fork           | v3.7.0      | https://github.com/zephyrproject-rtos/zephyr        |
+| zephyr        | zephyr_fork           | v3.7.2      | https://github.com/zephyrproject-rtos/zephyr        |
 +---------------+-----------------------+-------------+-----------------------------------------------------+
 | cmsis         | modules/hal/cmsis     | 4b96cbb     | https://github.com/zephyrproject-rtos/cmsis         |
 +---------------+-----------------------+-------------+-----------------------------------------------------+
-| cmsis_6       | modules/hal/cmsis_6   | 30a859f     | https://github.com/zephyrproject-rtos/cmsis         |
 +---------------+-----------------------+-------------+-----------------------------------------------------+
-| hal_microchip | modules/hal/microchip | 5d079f1     | https://github.com/zephyrproject-rtos/hal_microchip |
+| picolibc      | modules/lib/picolibc  | 764ef4e     | https://github.com/zephyrproject-rtos/picolibc      |
 +---------------+-----------------------+-------------+-----------------------------------------------------+
 
 Retrieve all external project dependencies
@@ -136,7 +135,7 @@ Your directory structure should look like this:
 --------------------------
 Some additional patches are required to be applied to the Zephyr kernel
 for building the open source EC FW application. The latest release is based out
-of Zephyr v3.7 and hence these patches need to be applied on that branch.
+of Zephyr v3.7.2 and hence these patches need to be applied on that branch.
 
 These patches are expected to be part of the future Zephyr releases (if
 they are not already integrated).
@@ -203,9 +202,13 @@ for more details.
 .. note:: Additional EC vendors are enabling their MECC cards in Zephyr.
           Similar build is possible replacing -b <modular board>.
 
-If build is successful, zephyr.bin and ksc.bin will be generated.
+The SoC image is generated in ``build/zephyr`` (``zephyr.bin`` for MEC172x or
+``zephyr.npcx.bin`` for NPCX4). When the board's SPI generator and configuration
+are available, the post-build step also generates ``ksc.bin``.
 
-.. note:: For modular cards this steps generates ECFW.bin too.
+.. note:: CI packaging may copy the generated ``ksc.bin`` or ``spi_image.bin``
+          to an ``ECFW_<platform>_v<version>.bin`` artifact. This name is not
+          produced by a plain ``west build``.
 
 .. code-block:: bash
 
@@ -220,7 +223,7 @@ repository, make sure that step 1) is executed correctly.
 
    printenv | grep ZEPHYR_BASE
 
-2) If ECFW.bin is not generated, revisit EC vendor-specific setup.
+2) If ksc.bin is not generated, revisit EC vendor-specific setup.
 
     a) Ensure SPI generator is available
 

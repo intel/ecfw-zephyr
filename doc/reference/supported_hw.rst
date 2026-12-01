@@ -48,6 +48,28 @@ EC vendors in an Intel RVP.
 |                    | RVP + ITE8002 card       | * To be added           |
 +--------------------+--------------------------+-------------------------+
 
+Zephyr board targets used by the 5.00 release build instructions:
+
+* MTL-S / ARL-S on-board MEC172x: ``mec172x_mtl_s``
+* PTL-UH on-board MEC172x: ``mec172x_ptl_uh``
+* PTL-UH with NPCX4 MECC: ``npcx4m8f_ptl``
+
+5.00 Release Validation Configurations
+=======================================
+
+The following board configurations were used to test the EC FW 5.00 release.
+
++------------+---------------+------------+----------------------------------------+
+| Board ID   | Board SKU     | BKC week   | IFWI flavor                            |
++============+===============+============+========================================+
+| PTL-UH     | LP5 T3 RVP1   | WW23       | PTL_PR01_XXXX-XXXODCA_CPRF_SEP5        |
++------------+---------------+------------+----------------------------------------+
+| ARL-S      | M74714-201    | WW20       | ARL_SS02_B0B0-ODCA_CPSF_SEP0           |
++------------+---------------+------------+----------------------------------------+
+
+.. note:: BKC week is taken from the ``2026WWxx`` portion of the reported IFWI
+          version.
+
 Custom HWs
 ==========
 For generic guidelines to adapt basic EC open source to custom HW design.

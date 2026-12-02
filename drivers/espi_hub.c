@@ -15,20 +15,32 @@
 
 LOG_MODULE_REGISTER(espihub, CONFIG_ESPIHUB_LOG_LEVEL);
 
-#ifdef ENABLE_ESPI_LTR
+#ifdef CONFIG_ENABLE_ESPI_LTR
 /* LTR requirement enable */
 #define ESPI_LTR_REQ_ENABLE		1U
 /* LTR latency value in unit of scale */
 #define ESPI_LTR_LATENCY		2U
 #endif
 
+/* VW enum S3 starts at 0 */
+#define SLP_SX_STATE(vw)	(vw + 3)
+
 static const struct device *espi_dev;
 static struct espihub_context hub;
-static espi_warn_handler_t warn_handlers[ESPIHUB_MAX_HANDLER_INDEX];
 static espi_state_handler_t state_handler;
 static espi_acpi_handler_t acpi_handlers[MAX_ACPI_HANDLERS];
 static espi_kbc_handler_t kbc_handler;
 static espi_postcode_handler_t postcode_handler;
+
+static espi_warn_handler_t host_rst_warn_handlers[MAX_HOST_RST_WARN_HANDLERS];
+static espi_warn_handler_t pltrst_warn_handlers[MAX_PLTRST_WARN_HANDLERS];
+static espi_warn_handler_t suspend_warn_handler;
+static espi_warn_handler_t dnx_warn_handler;
+static espi_warn_handler_t espi_bus_rst_warn_handlers[MAX_ESPI_BUS_RST_HANDLERS];
+
+static uint8_t espi_bus_rst_hndler_idx;
+static uint8_t pltrst_hndler_idx;
+static uint8_t host_rst_warn_hndler_idx;
 
 /* Registration from other modules */
 int espihub_add_state_handler(espi_state_handler_t handler)
@@ -47,12 +59,61 @@ int espihub_add_warn_handler(enum espihub_handler type,
 			      espi_warn_handler_t handler)
 {
 	__ASSERT(handler, "Handler shouldn't be NULL");
-	if (warn_handlers[type]) {
-		LOG_ERR("Only warn %d handler supported", type);
-		return -EINVAL;
+	int ret = 0;
+
+	switch (type) {
+	case ESPIHUB_HOST_RESET_WARNING:
+		if (host_rst_warn_hndler_idx < MAX_HOST_RST_WARN_HANDLERS) {
+			host_rst_warn_handlers[host_rst_warn_hndler_idx] = handler;
+			host_rst_warn_hndler_idx++;
+		} else {
+			ret = -EINVAL;
+		}
+		break;
+
+	case ESPIHUB_PLATFORM_RESET:
+		if (pltrst_hndler_idx < MAX_PLTRST_WARN_HANDLERS) {
+			pltrst_warn_handlers[pltrst_hndler_idx] = handler;
+			pltrst_hndler_idx++;
+		} else {
+			ret = -EINVAL;
+		}
+		break;
+
+	case ESPIHUB_SUSPEND_WARNING:
+		if (suspend_warn_handler) {
+			ret = -EINVAL;
+		} else {
+			suspend_warn_handler = handler;
+		}
+		break;
+
+	case ESPIHUB_DNX_WARNING:
+		if (dnx_warn_handler) {
+			ret = -EINVAL;
+		} else {
+			dnx_warn_handler = handler;
+		}
+		break;
+
+	case ESPIHUB_BUS_RESET:
+		if (espi_bus_rst_hndler_idx < MAX_ESPI_BUS_RST_HANDLERS) {
+			espi_bus_rst_warn_handlers[espi_bus_rst_hndler_idx] = handler;
+			espi_bus_rst_hndler_idx++;
+		} else {
+			ret = -EINVAL;
+		}
+		break;
+
+	default:
+		break;
 	}
 
-	warn_handlers[type] = handler;
+	if (ret) {
+		LOG_ERR("Warn handler %d registered already", type);
+		return ret;
+	}
+
 	return 0;
 }
 
@@ -123,21 +184,21 @@ bool espihub_dnx_status(void)
 
 static void host_warn_handler(uint32_t signal, uint32_t status)
 {
-	LOG_DBG("%s", __func__);
+	LOG_DBG("%d %d", signal, status);
 	switch (signal) {
 	case ESPI_VWIRE_SIGNAL_PLTRST:
 		LOG_INF("PLT_RST changed %d", status);
-		if (warn_handlers[ESPIHUB_PLATFORM_RESET]) {
-			warn_handlers[ESPIHUB_PLATFORM_RESET](status);
-		} else {
-			LOG_WRN("No PLT_RST handler registered");
+		for (int idx = 0; idx < pltrst_hndler_idx; idx++) {
+			if (pltrst_warn_handlers[idx]) {
+				pltrst_warn_handlers[idx](status);
+			}
 		}
 		break;
 	case ESPI_VWIRE_SIGNAL_HOST_RST_WARN:
-		if (warn_handlers[ESPIHUB_RESET_WARNING]) {
-			warn_handlers[ESPIHUB_RESET_WARNING](status);
-		} else {
-			LOG_WRN("No Host rst handler registered");
+		for (int idx = 0; idx < host_rst_warn_hndler_idx; idx++) {
+			if (host_rst_warn_handlers[idx]) {
+				host_rst_warn_handlers[idx](status);
+			}
 		}
 		LOG_INF("Send ACK HOST RST %d", status);
 		espi_send_vwire(espi_dev, ESPI_VWIRE_SIGNAL_HOST_RST_ACK,
@@ -149,8 +210,8 @@ static void host_warn_handler(uint32_t signal, uint32_t status)
 				status);
 		break;
 	case ESPI_VWIRE_SIGNAL_SUS_WARN:
-		if (warn_handlers[ESPIHUB_SUSPEND_WARNING]) {
-			warn_handlers[ESPIHUB_SUSPEND_WARNING](status);
+		if (suspend_warn_handler) {
+			suspend_warn_handler(status);
 		} else {
 			LOG_WRN("No suspend handler registered");
 		}
@@ -159,8 +220,8 @@ static void host_warn_handler(uint32_t signal, uint32_t status)
 		hub.dnx_mode = status;
 		LOG_INF("Send DnX WARN %d", status);
 		espi_send_vwire(espi_dev, ESPI_VWIRE_SIGNAL_DNX_ACK, status);
-		if (warn_handlers[ESPIHUB_DNX_WARNING]) {
-			warn_handlers[ESPIHUB_DNX_WARNING](status);
+		if (dnx_warn_handler) {
+			dnx_warn_handler(status);
 		} else {
 			LOG_WRN("No dnx handler registered");
 		}
@@ -179,6 +240,11 @@ static void espi_reset_handler(const struct device *dev,
 	LOG_WRN("%s", __func__);
 	if (event.evt_type == ESPI_BUS_RESET) {
 		hub.espi_rst_sts = event.evt_data;
+		/* this is required to catch the global reset*/
+		if (!hub.espi_rst_sts) {
+			LOG_ERR("ESPI reset status %d", hub.espi_rst_sts);
+			hub.espi_rst_transition_low = true;
+		}
 
 #if defined(CONFIG_SOC_SERIES_NPCX4)
 		if (hub.espi_rst_sts) {
@@ -188,11 +254,14 @@ static void espi_reset_handler(const struct device *dev,
 		}
 #endif
 
-		LOG_INF("eSPI BUS reset %d", event.evt_data);
-		if (warn_handlers[ESPIHUB_BUS_RESET]) {
-			warn_handlers[ESPIHUB_BUS_RESET](event.evt_data);
-		} else {
-			LOG_WRN("No bus reset handler registered");
+		LOG_INF("eSPI BUS reset %d", hub.espi_rst_sts);
+		for (int idx = 0; idx < espi_bus_rst_hndler_idx; idx++) {
+			if (espi_bus_rst_warn_handlers[idx]) {
+				espi_bus_rst_warn_handlers[idx](hub.espi_rst_sts);
+			}
+		}
+		if (!espi_bus_rst_hndler_idx) {
+			LOG_WRN("No eSPI bus reset handler registered");
 		}
 	}
 }
@@ -201,21 +270,21 @@ static void espi_reset_handler(const struct device *dev,
 static void espi_ch_handler(const struct device *dev, struct espi_callback *cb,
 			    struct espi_event event)
 {
-#ifdef ENABLE_ESPI_LTR
-	int ltr_status;
-#endif
-
-	LOG_DBG("%s", __func__);
+	LOG_DBG("%d", event.evt_type);
 	if (event.evt_type == ESPI_BUS_EVENT_CHANNEL_READY) {
 		if (event.evt_details == ESPI_CHANNEL_VWIRE) {
-			LOG_INF("VW channel ready: %d", event.evt_data);
+			LOG_DBG("VW channel ready: %d", event.evt_data);
 			hub.host_vw_ready = event.evt_data;
-		}
-
-#ifdef ENABLE_ESPI_LTR
-		if (event.evt_details == ESPI_CHANNEL_PERIPHERAL) {
-			LOG_INF("PH channel is ready");
+		} else if (event.evt_details == ESPI_CHANNEL_OOB) {
+			LOG_DBG("OOB channel ready: %d", event.evt_data);
+		} else if (event.evt_details == ESPI_CHANNEL_FLASH) {
+			LOG_DBG("Flash channel ready: %d", event.evt_data);
+		} else if (event.evt_details == ESPI_CHANNEL_PERIPHERAL) {
+			LOG_DBG("PERIPH channel is ready");
+#ifdef CONFIG_ENABLE_ESPI_LTR
 			if (event.evt_data == ESPI_PC_EVT_BUS_MASTER_ENABLE) {
+				int ltr_status;
+
 				LOG_DBG("Sending ltr.... ");
 				ltr_status = espihub_send_ltr();
 				if (!ltr_status) {
@@ -225,8 +294,8 @@ static void espi_ch_handler(const struct device *dev, struct espi_callback *cb,
 						ltr_status);
 				}
 			}
-		}
 #endif
+		}
 	}
 }
 
@@ -243,7 +312,7 @@ static void vwire_handler(const struct device *dev, struct espi_callback *cb,
 		case ESPI_VWIRE_SIGNAL_SLP_S3:
 		case ESPI_VWIRE_SIGNAL_SLP_S4:
 		case ESPI_VWIRE_SIGNAL_SLP_S5:
-			LOG_INF("SLP %d changed %d", event.evt_details,
+			LOG_INF("SLP %d changed to %d", SLP_SX_STATE(event.evt_details),
 				event.evt_data);
 			if (state_handler) {
 				state_handler(event.evt_details,
@@ -324,6 +393,25 @@ static void espi_oob_rx_handler(const struct device *dev,
 }
 #endif
 
+#ifndef CONFIG_ESPI_AUTOMATIC_BOOT_DONE_ACKNOWLEDGE
+void espihub_send_target_bootdone(int error)
+{
+	int ret;
+	uint8_t boot_done;
+
+	ret = espi_receive_vwire(espi_dev, ESPI_VWIRE_SIGNAL_SLV_BOOT_DONE,
+				 &boot_done);
+	LOG_WRN("%s boot_done: %d", __func__, boot_done);
+	if (ret) {
+		LOG_WRN("Fail to retrieve slave boot done");
+	} else if (!boot_done) {
+		/* SLAVE_BOOT_DONE & SLAVE_LOAD_STS have to be sent together */
+		espi_send_vwire(espi_dev, ESPI_VWIRE_SIGNAL_SLV_BOOT_STS, error ? 0 : 1);
+		espi_send_vwire(espi_dev, ESPI_VWIRE_SIGNAL_SLV_BOOT_DONE, 1);
+	}
+}
+#endif
+
 void detect_boot_mode(void)
 {
 	bool flash_sts;
@@ -387,7 +475,7 @@ int espihub_init(void)
 		return -ENODEV;
 	}
 
-	LOG_DBG("About to configure eSPI device %s", __func__);
+	LOG_DBG("About to configure eSPI device");
 	ret = espi_config(espi_dev, &cfg);
 	if (ret) {
 		LOG_ERR("eSPI slave configured failed");
@@ -418,7 +506,7 @@ int espihub_init(void)
 						    ESPI_CHANNEL_VWIRE);
 	hub.espi_rst_sts = gpio_read_pin(ESPI_RESET_MAF);
 
-	LOG_DBG("%s hub.host_vw_ready: %d", __func__, hub.host_vw_ready);
+	LOG_DBG("hub.host_vw_ready: %d", hub.host_vw_ready);
 
 #if defined(CONFIG_SOC_SERIES_NPCX4)
 	uint32_t enable = 1;
@@ -433,7 +521,7 @@ static int handle_vw_ack(enum espi_vwire_signal signal, uint8_t value)
 {
 	int ret;
 
-	LOG_DBG("%s", __func__);
+	LOG_DBG("%d", value);
 	switch (signal) {
 	case ESPI_VWIRE_SIGNAL_SUS_WARN:
 		ret = espi_send_vwire(espi_dev, ESPI_VWIRE_SIGNAL_SUS_ACK,
@@ -455,6 +543,7 @@ int espihub_wait_for_vwire(enum espi_vwire_signal signal, uint16_t timeout,
 	uint8_t level;
 	int loop_cnt = timeout;
 
+	hub.espi_rst_transition_low = false;
 	do {
 		ret = espi_receive_vwire(espi_dev, signal, &level);
 		if (ret) {
@@ -467,6 +556,15 @@ int espihub_wait_for_vwire(enum espi_vwire_signal signal, uint16_t timeout,
 		}
 
 		k_usleep(100);
+		/* break the loop when global reset ocurred.
+		 * Introduced a new error code when the global reset ocurred
+		 * and the error code is 117.
+		 */
+		if (hub.espi_rst_transition_low == true) {
+			LOG_DBG("global reset ocurred while waiting for %d ", signal);
+			hub.espi_rst_transition_low = false;
+			return -EHOSTDOWN;
+		}
 		loop_cnt--;
 	} while (loop_cnt > 0 || (timeout == WAIT_TIMEOUT_FOREVER) ||
 		 ec_timeout_status());
@@ -483,7 +581,7 @@ int espihub_wait_for_vwire(enum espi_vwire_signal signal, uint16_t timeout,
 	return 0;
 }
 
-int espihub_wait_for_espi_reset(uint8_t exp_sts, uint16_t timeout)
+int espihub_wait_for_espi_reset(uint8_t exp_sts, uint32_t timeout)
 {
 	int loop_cnt = timeout;
 
@@ -491,6 +589,27 @@ int espihub_wait_for_espi_reset(uint8_t exp_sts, uint16_t timeout)
 		if (exp_sts == hub.espi_rst_sts) {
 			break;
 		}
+		k_usleep(100);
+		loop_cnt--;
+	} while (loop_cnt > 0 || (timeout == WAIT_TIMEOUT_FOREVER) ||
+		 ec_timeout_status());
+
+	if (loop_cnt == 0) {
+		return -ETIMEDOUT;
+	}
+
+	return 0;
+}
+
+int espihub_wait_for_flash_channel(uint16_t timeout)
+{
+	int loop_cnt = timeout;
+
+	do {
+		if (espi_get_channel_status(espi_dev, ESPI_CHANNEL_FLASH)) {
+			break;
+		}
+
 		k_usleep(100);
 		loop_cnt--;
 	} while (loop_cnt > 0 || (timeout == WAIT_TIMEOUT_FOREVER) ||
@@ -580,7 +699,7 @@ int espihub_kbc_read(enum lpc_peripheral_opcode cmd, uint32_t *data)
 	return espi_read_lpc_request(espi_dev, cmd, data);
 }
 
-#ifdef ENABLE_ESPI_LTR
+#ifdef CONFIG_ENABLE_ESPI_LTR
 int espihub_send_ltr(void)
 {
 	struct ltr_cfg_pkt req;

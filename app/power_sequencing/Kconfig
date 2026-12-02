@@ -12,6 +12,14 @@ config POWER_SEQUENCE_DISABLE_TIMEOUTS
 	help
 	  Indicate if EC will enforce timeouts during power sequencing or not.
 
+config PWR_TASK_STACK_SIZE
+	int "Adjust power plane thread stack size"
+	default 432 if ECFW_STACK_OPTIMIZATION
+	default 1820 if PWRMGT_LOG_LEVEL > 2
+	default 1004
+	help
+	 EC FW power plane management thread task stack size.
+
 config POWER_SEQUENCE_MINIMUM_ESPI_CAPS
 	bool "eSPI handshake with minimum capabilities"
 	help
@@ -28,8 +36,17 @@ config EC_DELAYED_BOOT
 	int "Enable EC FW delayed boot"
 	default 0
 	help
-	  Indicate if EC FW boot is delayed for N seconds. This is useful to
+	  Indicate if EC FW boot is delayed for N miliseconds. This is useful to
 	  debug early app initialization via serial logs or JTAG.
+
+config DEPRECATED_DPWROK_HANDLING
+	bool "Drive dpwrok to low in DeepSx enabled systems"
+	help
+	  EC FW need to drive DPWR_OK to low(recovery indicator is used
+	  to drive dpwr_ok) along with RSMRST_N low to meet the power
+	  sequence's requirement in Deepsx supported systems as per the
+	  PDG when performing EC reset
+
 
 config PWRMGT_LOG_LEVEL
 	int "Power management log level"

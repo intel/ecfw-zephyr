@@ -13,8 +13,6 @@
 
 LOG_MODULE_REGISTER(oobmngr, CONFIG_ESPIOOB_MNGR_LOG_LEVEL);
 
-#define MAX_OOB_BUF_SIZE		75U
-
 #define ASYNC_MSGQ_MAX_MSGS		8U
 #define ASYNC_MSGQ_ALIGNMENT		4U
 
@@ -37,9 +35,10 @@ static oob_rx_callback_handler_t csme_msg_hndlr;
 static oob_rx_callback_handler_t pmc_msg_hndlr;
 
 struct async_msb {
-	uint8_t buf[MAX_OOB_BUF_SIZE];
 	uint16_t len;
+	uint8_t buf[MAX_OOB_BUF_SIZE];
 	uint8_t from;
+	uint8_t oob_flags;
 	oob_rx_callback_handler_t fn;
 };
 
@@ -66,7 +65,7 @@ static int verify_oob_tx_pckt(struct espi_oob_packet *tx)
 	uint8_t len = OOB_MSG_LEN_FROM_BYTE_CNT(tx->buf[OOB_IDX_BYTE_CNT]);
 
 	if ((len >= MAX_OOB_BUF_SIZE) || (len < OOB_IDX_HDR_SIZE)) {
-		LOG_ERR("Invalid byte count %d", len);
+		LOG_ERR("Tx Invalid byte count %d", len);
 		return -EINVAL;
 	}
 
@@ -88,7 +87,8 @@ static int verify_oob_tx_pckt(struct espi_oob_packet *tx)
 
 	if (tx->buf[OOB_IDX_SRC_SLV_ADDR] !=
 		OOB_SRC_ADDR(OOB_SLAVE_ADDR_EC)) {
-		LOG_INF("Invalid Src slave addr. Use %x", OOB_SLAVE_ADDR_EC);
+		LOG_INF("Invalid Src slave addr %x. Use %x", tx->buf[OOB_IDX_SRC_SLV_ADDR],
+			OOB_SLAVE_ADDR_EC);
 		/* No need to return as error */
 	}
 
@@ -100,7 +100,7 @@ static int verify_oob_rx_pckt(struct espi_oob_packet *rx)
 	uint8_t len = OOB_MSG_LEN_FROM_BYTE_CNT(rx->buf[OOB_IDX_BYTE_CNT]);
 
 	if ((len >= MAX_OOB_BUF_SIZE) || (len < OOB_IDX_HDR_SIZE)) {
-		LOG_ERR("Invalid byte count %d", len);
+		LOG_ERR("Rx Invalid byte count %d", len);
 		return -EINVAL;
 	}
 
@@ -149,11 +149,11 @@ static inline struct oob_msg *get_oob_master(uint8_t addr_byte)
 	}
 }
 
-
-int oob_send_sync(struct espi_oob_packet *req, struct espi_oob_packet *resp,
+int oob_send_sync(struct espi_oob_packet *tx, struct espi_oob_packet *rx, uint8_t oobmgr_flags,
 		  int timeout)
 {
 	int ret = 0;
+	bool exp_rx = (oobmgr_flags & OOB_TX_HAS_RX);
 	struct oob_msg *master;
 	int wait_time = MAX(MIN(timeout, MAX_WAIT_TIME_FOR_OOB_IN_MS),
 		MIN_WAIT_TIME_FOR_OOB_IN_MS);
@@ -162,41 +162,56 @@ int oob_send_sync(struct espi_oob_packet *req, struct espi_oob_packet *resp,
 	return -ENOTSUP;
 #endif
 
-	if ((req == NULL) || (resp == NULL)) {
+	if (tx == NULL) {
 		return -ENODATA;
 	}
 
-	ret = verify_oob_tx_pckt(req);
-	if (ret) {
-		LOG_ERR("OOB Tx packet verification failed %d", ret);
-		return ret;
+	if (exp_rx && (rx == NULL)) {
+		return -ENOBUFS;
 	}
 
-	master = get_oob_master(req->buf[OOB_IDX_DEST_SLV_ADDR]);
+	if (oobmgr_flags & OOB_TX_MAY_INVALID) {
+		LOG_INF("OOB sync bypass val");
+	} else {
+		ret = verify_oob_tx_pckt(tx);
+		if (ret) {
+			LOG_ERR("OOB Tx packet verification failed %d", ret);
+			return ret;
+		}
+	}
+
+	master = get_oob_master(tx->buf[OOB_IDX_DEST_SLV_ADDR]);
 
 	if (master == NULL) {
 		return -EINVAL;
 	}
 
-	if (k_mutex_lock(&master->txn_lock,
-			 K_MSEC(MIN_WAIT_TIME_FOR_OOB_IN_MS))) {
+	if (k_mutex_lock(&master->txn_lock, K_MSEC(MIN_WAIT_TIME_FOR_OOB_IN_MS))) {
 		LOG_ERR("OOB tx lock timeout");
 		return -EBUSY;
 	}
 
-	master->tx = req;
-	master->rx = resp;
-	k_sem_reset(&master->txn_sync);
+	master->tx = tx;
+	if (exp_rx) {
+		/* Response expected from master. */
+		master->rx = rx;
+		k_sem_reset(&master->txn_sync);
+	}
 
 	ret = espihub_send_oob(master->tx);
 	if (ret) {
 		LOG_ERR("Error sending OOB %d", ret);
 		k_mutex_unlock(&master->txn_lock);
-		k_sem_give(&master->txn_sync);
 		return -EIO;
 	}
 
 	LOG_DBG("OOB Tx Successful");
+
+	if (!exp_rx) {
+		/* No response expected, release txn_lock, and return SUCCESS */
+		k_mutex_unlock(&master->txn_lock);
+		return 0;
+	}
 
 	/* Wait till OOB response, txn_sync semaphore released by rx handler */
 	ret = k_sem_take(&master->txn_sync, K_MSEC(wait_time));
@@ -220,44 +235,10 @@ int oob_send_sync(struct espi_oob_packet *req, struct espi_oob_packet *resp,
 }
 
 
-int oob_send_async(struct espi_oob_packet *req, oob_rx_callback_handler_t cb)
+int oob_send_async(struct espi_oob_packet *tx, oob_rx_callback_handler_t cb, uint8_t oobmgr_flags)
 {
 	int ret;
 	struct async_msb msg;
-
-#ifndef CONFIG_OOBMNGR_SUPPORT
-	return -ENOTSUP;
-#endif
-
-	if (req == NULL) {
-		return -ENODATA;
-	}
-
-	ret = verify_oob_tx_pckt(req);
-	if (ret) {
-		LOG_ERR("OOB Tx packet verification failed %d", ret);
-		return ret;
-	}
-
-	msg.len = req->len;
-	memcpys(msg.buf, req->buf, req->len);
-	msg.fn = cb;
-	msg.from = OOB_SLAVE_ADDR_EC;
-
-	ret = k_msgq_put(&async_msgq, &msg, K_NO_WAIT);
-	if (ret) {
-		LOG_ERR("Async msg request enque failed %d", ret);
-		return -ENOBUFS;
-	}
-
-	return 0;
-}
-
-
-int oob_respond_master(struct espi_oob_packet *tx)
-{
-	int ret;
-	struct oob_msg *master;
 
 #ifndef CONFIG_OOBMNGR_SUPPORT
 	return -ENOTSUP;
@@ -267,37 +248,30 @@ int oob_respond_master(struct espi_oob_packet *tx)
 		return -ENODATA;
 	}
 
-	ret = verify_oob_tx_pckt(tx);
-	if (ret) {
-		LOG_ERR("OOB Tx packet verification failed %d", ret);
-		return ret;
-	}
-
-	master = get_oob_master(tx->buf[OOB_IDX_DEST_SLV_ADDR]);
-
-	if (master == NULL) {
-		return -EINVAL;
-	}
-
-	if (k_mutex_lock(&master->txn_lock, K_NO_WAIT)) {
-		LOG_ERR("OOB tx lock timeout");
-		return -EBUSY;
-	}
-
-	master->tx = tx;
-
-	ret = espihub_send_oob(master->tx);
-	if (ret) {
-		LOG_ERR("Error sending OOB %d", ret);
-		ret = -EIO;
+	if (oobmgr_flags & OOB_TX_MAY_INVALID) {
+		LOG_INF("OOB async bypass val");
 	} else {
-		LOG_DBG("OOB Tx Successful");
+		ret = verify_oob_tx_pckt(tx);
+		if (ret) {
+			LOG_ERR("OOB Tx packet verification failed %d", ret);
+			return ret;
+		}
 	}
 
-	k_mutex_unlock(&master->txn_lock);
-	return ret;
-}
+	msg.len = tx->len;
+	memcpys(msg.buf, tx->buf, tx->len);
+	msg.fn = cb;
+	msg.from = OOB_SLAVE_ADDR_EC;
+	msg.oob_flags = oobmgr_flags;
 
+	ret = k_msgq_put(&async_msgq, &msg, K_NO_WAIT);
+	if (ret) {
+		LOG_ERR("Async msg request enque failed %d", ret);
+		return -ENOBUFS;
+	}
+
+	return 0;
+}
 
 /* Intended to be handled as in ISR - No Lengthy routines */
 static void oob_rx_handler(struct espi_oob_packet *rx)
@@ -405,7 +379,7 @@ void oobmngr_thread(void *p1, void *p2, void *p3)
 			struct espi_oob_packet resp = {
 				.buf = msg.buf, .len = sizeof(msg.buf)};
 
-			ret = oob_send_sync(&req, &resp,
+			ret = oob_send_sync(&req, &resp, msg.oob_flags,
 					    OOB_MSG_SYNC_WAIT_TIME_DFLT);
 
 			LOG_DBG("Async msg processed, status: %d", ret);

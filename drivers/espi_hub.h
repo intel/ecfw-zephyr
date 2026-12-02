@@ -23,6 +23,9 @@
 #define MIN_ESPI_FREQ             20u
 #define MAX_ESPI_FREQ             66u
 
+#define MAX_ESPI_BUS_RST_HANDLERS 2u
+#define MAX_PLTRST_WARN_HANDLERS  2u
+#define MAX_HOST_RST_WARN_HANDLERS 2u
 #define MAX_ACPI_HANDLERS         2u
 #define MAX_PERIPH_HANDLERS       2u
 
@@ -43,7 +46,7 @@ typedef void (*espi_postcode_handler_t)(uint8_t port_index, uint32_t code);
 #define	ESPIHUB_VW_HIGH	1
 
 enum espihub_handler {
-	ESPIHUB_RESET_WARNING,
+	ESPIHUB_HOST_RESET_WARNING,
 	ESPIHUB_PLATFORM_RESET,
 	ESPIHUB_SUSPEND_WARNING,
 	ESPIHUB_DNX_WARNING,
@@ -77,6 +80,7 @@ struct espihub_context {
 	/* SPI flash sharing config detection */
 	enum boot_config_mode spi_boot_mode;
 	bool boot_config_detected;
+	bool espi_rst_transition_low;
 };
 
 /**
@@ -119,7 +123,7 @@ bool espihub_dnx_status(void);
  *
  * @retval -ETIMEDOUT or 0 if success.
  */
-int espihub_wait_for_espi_reset(uint8_t exp_sts, uint16_t timeout);
+int espihub_wait_for_espi_reset(uint8_t exp_sts, uint32_t timeout);
 
 /**
  * @brief Poll eSPI virtual wire until asserted/de-asserted.
@@ -133,6 +137,16 @@ int espihub_wait_for_espi_reset(uint8_t exp_sts, uint16_t timeout);
  */
 int espihub_wait_for_vwire(enum espi_vwire_signal signal, uint16_t timeout,
 		   uint8_t exp_level, bool ack_required);
+
+
+/**
+ * @brief Poll for eSPI flash channel negotiation to be complete.
+ *
+ * @param timeout value expressed in multiple of 100us.
+ *
+ * @retval -ETIMEDOUT or success.
+ */
+int espihub_wait_for_flash_channel(uint16_t timeout);
 
 /**
  * @brief Poll signal while monitoring eSPI virtual wire.
@@ -332,4 +346,16 @@ int espihub_read_flash(struct espi_flash_packet *pckt);
  * @retval -EIO General input / output error, failed request to master.
  */
 int espihub_erase_flash(struct espi_flash_packet *pckt);
+
+/**
+ * @brief Signal EC FW fetching complete is complete by sending eSPI virtual wires
+ *
+ * This routine sends TARGET_BOOT_DONE and TARGET_BOOT_STATUS virtual wires
+ *
+ * @param error Indicates if EC FW fetching procedure completed successfully.
+ *
+ * @retval -EIO General input / output error.
+ */
+void espihub_send_target_bootdone(int error);
+
 #endif /* __ESPI_HUB_H__ */

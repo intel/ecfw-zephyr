@@ -10,11 +10,11 @@ main Intel Open source EC FW documentation.
 
 1) Check out the main branch
 cd ecfw-zephyr
-git checkout main
+git checkout master
 
 2) Apply zephyr patches on to the kernel branch
 cd ../ecfwwork/zephyr_fork
-git am ../../ecfw-zephyr/zephyr_patches/patches_v3_6.patch
+git am ../../ecfw-zephyr/zephyr_patches/patches_v3_7.patch
 
 3) Building the code for MTL-S (for e.g)
 cd ../../ecfw-zephyr
